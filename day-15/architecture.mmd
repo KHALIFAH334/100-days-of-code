@@ -1,0 +1,169 @@
+```mermaid
+flowchart TB
+ 
+%% ═══════════════════════════════════════════════
+%% UPGRADED ARCHITECTURE (v2)
+%% Sections: 1 Nodes, 2 Layers, 3 Connections, 4 Styling
+%% Comments always sit on their own line.
+%% ═══════════════════════════════════════════════
+ 
+ 
+%% ═══════════ SECTION 1: NODES ═══════════
+ 
+%% --- Ingestion (Layer 2) ---
+
+N1["1. Ingest Raw Records<br/>Excel, PDFs, Bank Statements"]
+OCR["1b. OCR and Table-Aware Parsing<br/>Local OCR + Docling / pdfplumber<br/>Low-confidence parses flagged"]
+N2["2. Clean and SHA-256 Hash<br/>Clean Markdown + Structured Tables"]
+CD["2b. Deterministic City Detection<br/>Explicit fields, address match, lookup table<br/>Model used only as fallback"]
+ 
+%% --- Local or hosted AI (Layer 3) ---
+N3["3. AI Extraction and Triage<br/>Typed JSON facts: value, unit, period<br/>Each value returns its exact source snippet"]
+N6["6. AI Chunked Report Writer<br/>Writes commentary per small chunk<br/>Enforces Inline [source_tags]"]
+ 
+%% --- Verification (new layer) ---
+V1["V1. Deterministic Checks<br/>Snippet exists in source + value fits schema<br/>Sums, reconciliations, date and range checks"]
+V2["V2. Narrow Verifier Calls<br/>Yes/No: does this snippet support this value?<br/>Small model, risky fields only"]
+V3["V3. Diverse Re-Extraction<br/>Different prompt, parser or model<br/>Flags disagreements on high-risk fields"]
+ 
+%% --- Deterministic logic (Layer 4) ---
+D1{"Needs Human Review?<br/>Triggers, disagreements,<br/>failed checks, unknown city"}
+SAMP{"Random Audit Sample?<br/>5-10 percent of passes"}
+N5["5. Python Math and City Rules<br/>Loads versioned City JSON + Exact Formulas<br/>Outputs Logic Tags, Chunks and Expected Facts"]
+D2{"Passes Python Logic Guard?<br/>Numbers match tags + direction,<br/>threshold and omission checks"}
+ 
+%% --- Human and audit (Layer 5) ---
+N4["4. Human Expert Checkpoint<br/>Review screen: each value beside its highlighted source<br/>Internal-only container, no internet route<br/>State: WAITING_FOR_HUMAN → APPROVED"]
+LOG["Hash-Chained Encrypted Audit Log<br/>• Input Hashes + Every Prompt and Raw Output<br/>• Human Overrides + User ID<br/>• Model id and hash, prompt version, City JSON version<br/>• Library versions, container digest, payload hashes"]
+N7["7. Final Output and Audit DB<br/>Writes both outputs, logs everything"]
+REP["Clean Client Report<br/>Word / PDF / Excel, tags stripped"]
+SIDE["Tagged Sidecar (JSON)<br/>Every sentence mapped to its source values<br/>Stored in the audit database"]
+ 
+%% --- Model access ---
+QG["Model Qualification Gate<br/>Run test set, record accuracy<br/>Sets verification level"]
+MA["Model Adapter and Deployment Profile<br/>Provider, pinned model id, network mode,<br/>redaction on/off, verification level<br/>Pydantic validation and retry live here"]
+M1["Local Model<br/>Ollama / vLLM, quantized<br/>Sealed, no network"]
+M2["Approved Hosted Model<br/>Bank's secure Claude, Mistral, etc.<br/>Egress allowlist + identifier redaction"]
+ 
+ 
+%% ═══════════ SECTION 2: LAYERS ═══════════
+ 
+subgraph SANDBOX["DEPLOYMENT PROFILE: CONTAINER SANDBOX (network mode set by profile: SEALED or EGRESS ALLOWLIST)"]
+ 
+    subgraph L2["LAYER 2: INGESTION and DETERMINISTIC PARSER"]
+        N1
+        OCR
+        N2
+        CD
+    end
+ 
+    subgraph L3["LAYER 3: AI EXTRACTION and REPORT WRITING (via Model Adapter)"]
+        N3
+        N6
+    end
+ 
+    subgraph LV["LAYER 3b: TIERED VERIFICATION (cheapest first)"]
+        V1
+        V2
+        V3
+    end
+ 
+    subgraph L4["LAYER 4: DETERMINISTIC BUSINESS LOGIC, CITY RULES and GUARDRAIL ENGINE (Pure Python)"]
+        D1
+        SAMP
+        N5
+        D2
+    end
+ 
+    subgraph L5["LAYER 5: HUMAN-IN-THE-LOOP and AUDIT PERSISTENCE (Encrypted SQLite + Local UI)"]
+        N4
+        LOG
+        N7
+        REP
+        SIDE
+    end
+ 
+end
+ 
+subgraph LM["MODEL ACCESS (swappable per deployment)"]
+    QG
+    MA
+    M1
+    M2
+end
+ 
+ 
+%% ═══════════ SECTION 3: CONNECTIONS ═══════════
+%% Arrow index (0-based), used by linkStyle in Section 4:
+%% 0 N1-OCR | 1 OCR-N2 | 2 N2-CD | 3 CD-N3 | 4 N3-V1 | 5 V1-V2 | 6 V2-V3 | 7 V3-D1
+%% 8 D1-YES-N4 | 9 D1-NO-SAMP | 10 SAMP-YES-N4 | 11 SAMP-NO-N5 | 12 N4-N5
+%% 13 N5-N6 | 14 N6-D2 | 15 D2-PASS-N7 | 16 D2-FAIL-N6
+%% 17 N7-REP | 18 N7-SIDE | 19 LOG-N7
+%% 20 N3-MA | 21 V2-MA | 22 V3-MA | 23 N6-MA | 24 QG-MA | 25 MA-M1 | 26 MA-M2
+ 
+N1 --> OCR
+OCR --> N2
+N2 --> CD
+CD --> N3
+N3 --> V1
+V1 --> V2
+V2 --> V3
+V3 --> D1
+D1 -- "YES" --> N4
+D1 -- "NO" --> SAMP
+SAMP -- "YES (sampled)" --> N4
+SAMP -- "NO" --> N5
+N4 -- "Resume Approved Case" --> N5
+N5 -- "JSON Chunks + Expected Facts" --> N6
+N6 --> D2
+D2 -- "PASS" --> N7
+D2 -. "FAIL (Retry Max 2x)" .-> N6
+N7 --> REP
+N7 --> SIDE
+LOG -.-> N7
+N3 -.-> MA
+V2 -.-> MA
+V3 -.-> MA
+N6 -.-> MA
+QG -.-> MA
+MA --> M1
+MA --> M2
+ 
+ 
+%% ═══════════ SECTION 4: STYLING ═══════════
+ 
+classDef ingest fill:#ffffff,stroke:#2563eb,stroke-width:2px,color:#1e3a8a
+classDef ai fill:#ffffff,stroke:#7c3aed,stroke-width:2px,color:#4c1d95
+classDef verify fill:#ffffff,stroke:#0d9488,stroke-width:2px,color:#134e4a
+classDef logic fill:#ffffff,stroke:#059669,stroke-width:2px,color:#065f46
+classDef human fill:#ffffff,stroke:#d97706,stroke-width:2px,color:#92400e
+classDef final fill:#ffffff,stroke:#1e293b,stroke-width:2px,color:#0f172a
+classDef audit fill:#fef3c7,stroke:#b45309,stroke-width:1.5px,stroke-dasharray:4 3,color:#78350f
+classDef model fill:#f5f3ff,stroke:#7c3aed,stroke-width:1.5px,stroke-dasharray:4 3,color:#4c1d95
+ 
+class N1,OCR,N2,CD ingest
+class N3,N6 ai
+class V1,V2,V3 verify
+class N5,D2 logic
+class D1,SAMP,N4 human
+class N7,REP,SIDE final
+class LOG audit
+class QG,MA,M1,M2 model
+ 
+style SANDBOX fill:#ffffff,stroke:#1e293b,stroke-width:2.5px,stroke-dasharray:10 6
+style L2 fill:#eff6ff,stroke:#93c5fd,stroke-width:1.5px
+style L3 fill:#f5f3ff,stroke:#c4b5fd,stroke-width:1.5px
+style LV fill:#f0fdfa,stroke:#5eead4,stroke-width:1.5px
+style L4 fill:#ecfdf5,stroke:#6ee7b7,stroke-width:1.5px
+style L5 fill:#fffbeb,stroke:#fcd34d,stroke-width:1.5px
+style LM fill:#faf5ff,stroke:#a78bfa,stroke-width:2px,stroke-dasharray:8 4
+ 
+linkStyle 8 stroke:#d97706,stroke-width:2px
+linkStyle 10 stroke:#d97706,stroke-width:2px,stroke-dasharray:4 3
+linkStyle 9,11,12,15 stroke:#16a34a,stroke-width:2px
+linkStyle 16 stroke:#dc2626,stroke-width:2px,stroke-dasharray:5 3
+linkStyle 19 stroke:#b45309,stroke-width:1.5px,stroke-dasharray:4 3
+linkStyle 20,21,22,23,24 stroke:#7c3aed,stroke-width:1.5px,stroke-dasharray:4 3
+linkStyle 25,26 stroke:#7c3aed,stroke-width:2px
+
+```

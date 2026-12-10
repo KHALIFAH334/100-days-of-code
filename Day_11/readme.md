@@ -1,0 +1,1 @@
+On this day i solidfied my understanding of Lists, nested lists and Randomisers.
